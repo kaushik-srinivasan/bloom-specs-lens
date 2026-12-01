@@ -38,8 +38,9 @@ export async function until(pred: () => boolean, ms: number, what: string): Prom
   await waitUntil(pred, ms, () => what)
 }
 
-/** Bring the Lens to the recipe phase (pinching "Place here" if still placing). */
-export async function ensureRecipe(): Promise<void> {
+/** Bring the Lens to the recipe phase (pinching "Place here" if still placing) in the given mode
+ * (coach=false -> "show me": automatic kettle, time-driven ring; used by the original 5 tests). */
+export async function ensureRecipe(coach = false): Promise<void> {
   const b = bloom()
   b.timeScaleOverride = 0
   if (b.phaseName === "place") {
@@ -49,6 +50,38 @@ export async function ensureRecipe(): Promise<void> {
   }
   await until(() => b.phaseName === "recipe", 3000, "phase recipe")
   await sleep(600) // card scale tween (0.35 s)
+  if (b.coachMode !== coach) {
+    try { await pinch("CoachToggle", 3000) } catch (e) { log(`CoachToggle pinch: ${e}`) }
+    if (b.coachMode !== coach) b.setCoachMode(coach) // shortcut fallback
+  }
+}
+
+/** Stand-in kettle (StandInV60.ts exposes itself as global.standIn). */
+export function standIn(): any {
+  const k = (global as any).standIn
+  if (!k) throw new Error("global.standIn not set")
+  return k
+}
+
+/** Coach mode -> Light -> Start (real pinches), brew clock at real speed. */
+export async function startCoachLight(): Promise<void> {
+  await ensureRecipe(true)
+  await pinch("LightButton")
+  await pinch("StartButton")
+  await until(() => bloom().phaseName === "brew", 3000, "phase brew")
+  bloom().timeScaleOverride = 1
+}
+
+/**
+ * Hold the kettle with its spout tip at (x, h, z) cm from the cone rim centre.
+ * Test hook standing in for the hand that holds the kettle (LEAF can start an IK
+ * drag but cannot aim it at a world position). null releases.
+ */
+export function holdTip(x: number, h: number, z = 0): void {
+  standIn().holdTipAt(new vec3(x, h, z))
+}
+export function releaseKettle(): void {
+  standIn().holdTipAt(null)
 }
 
 /** Recipe -> Light -> Start via real pinches. */
