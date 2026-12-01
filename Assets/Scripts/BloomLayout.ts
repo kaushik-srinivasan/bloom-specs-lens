@@ -205,3 +205,21 @@ export function fmtTime(sec: number): string {
   const r = s % 60
   return `${m}:${r < 10 ? "0" : ""}${r}`
 }
+
+// ── Pour flow model (coach mode) ──────────────────────────────────────────
+// Estimated flow from the spout's height above the cone rim: a lower (steeper)
+// gooseneck pour is faster. 2 cm -> 12 g/s, 12 cm -> 2 g/s, linear, clamped.
+// This is an estimate, not a measurement: Bloom has no scale.
+export const FLOW_H_MIN = 2
+export const FLOW_H_MAX = 12
+export const FLOW_MAX = 12
+export const FLOW_MIN = 2
+export function flowFromHeight(h: number): number {
+  const k = Math.min(1, Math.max(0, (h - FLOW_H_MIN) / (FLOW_H_MAX - FLOW_H_MIN)))
+  return FLOW_MAX + (FLOW_MIN - FLOW_MAX) * k
+}
+/** Spout counts as "over the dripper" (kettle tilts) inside this horizontal radius (enter/exit, cm). */
+export const OVER_ENTER_R = 8
+export const OVER_EXIT_R = 10
+/** Max spout height above the rim that still counts as a pour (cm). */
+export const OVER_MAX_H = 22
