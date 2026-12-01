@@ -3,34 +3,42 @@
 // On real glasses this whole object would be deleted: the user's real dripper
 // replaces it and the "Place here" pinch drops the anchor on it.
 
+import {Interactable} from "InteractionKit.lspkg/Components/Interaction/Interactable/Interactable"
+import {InteractableManipulation} from "InteractionKit.lspkg/Components/Interaction/InteractableManipulation/InteractableManipulation"
 import {
   CARAFE_H, CARAFE_R, CONE_BOTTOM_R, CONE_H, CONE_TOP_R, COUNTER_TOP_Y, DRIPPER_X, DRIPPER_Z,
-  LAYOUT_PNC, box, disc, lathe, newBuilder, shade,
+  FLOW_MAX, FLOW_MIN, LAYOUT_PNC, OVER_ENTER_R, OVER_EXIT_R, OVER_MAX_H, box, disc, flowFromHeight,
+  lathe, newBuilder, shade,
 } from "./BloomLayout"
 
 // Vertex-coloured UberUnlit (Vertex Color -> Base Color, two-sided); shading is baked.
 const STANDIN_MAT = requireAsset("../Materials/StandInUnlit.mat") as Material
 
-// Mid-to-light tones: the Specs display is additive, so a near-black prop would
+// Mid-to-light tones (v3: ~12% brighter): the Specs display is additive, so a near-black prop would
 // vanish. These read clearly in the preview.
-const COUNTER_C = new vec4(0.62, 0.52, 0.42, 1)
-const COUNTER_EDGE_C = new vec4(0.5, 0.41, 0.33, 1)
-const GLASS_C = new vec4(0.62, 0.74, 0.8, 1)
-const LID_C = new vec4(0.35, 0.3, 0.28, 1)
-const CERAMIC_C = new vec4(0.94, 0.93, 0.9, 1)
-const BED_C = new vec4(0.48, 0.32, 0.2, 1)
-const STEEL_C = new vec4(0.8, 0.82, 0.85, 1)
-const KNOB_C = new vec4(0.36, 0.33, 0.31, 1)
-const WATER_C = new vec4(0.82, 0.93, 1.0, 1)
-const COFFEE_C = new vec4(0.6, 0.36, 0.18, 1)
+const COUNTER_C = new vec4(0.78, 0.65, 0.52, 1)
+const COUNTER_EDGE_C = new vec4(0.56, 0.46, 0.37, 1)
+const GLASS_C = new vec4(0.6, 0.88, 1.0, 1)     // v3.1: clear cyan-tinted glass, not grey
+const LID_C = new vec4(0.39, 0.34, 0.31, 1)
+const CERAMIC_C = new vec4(1, 1, 1, 1)
+const BED_C = new vec4(0.54, 0.36, 0.22, 1)
+const STEEL_C = new vec4(1.0, 0.68, 0.42, 1)    // v3.1: copper gooseneck kettle, reads on the additive display
+const KNOB_C = new vec4(0.55, 0.42, 0.34, 1)
+const WATER_C = new vec4(0.55, 0.86, 1, 1)   // v5: light-blue water so the stream reads against the white cone
+const COFFEE_C = new vec4(0.67, 0.4, 0.2, 1)
 
-// ── Kettle poses (preview payoff) ──
-// Spout tip in kettle-local space (kettle origin = centre of its base).
+// ── Kettle (preview stand-in for the real kettle in the user's hand) ──
+// Mesh-local space: origin = centre of the kettle's base, spout toward -X.
 const SPOUT_TIP = new vec3(-10.2, 13.6, 0)
-const KETTLE_REST = new vec3(DRIPPER_X + 27, COUNTER_TOP_Y, DRIPPER_Z - 3)
-const POUR_TILT = 30 * Math.PI / 180          // tilt toward the dripper (about +Z)
-// Where the spout tip should hang while pouring: just above the cone, a touch right.
-const POUR_TIP = new vec3(DRIPPER_X + 4, COUNTER_TOP_Y + CARAFE_H + CONE_H + 3.5, DRIPPER_Z)
+const BODY_C = new vec3(0, 7, 0)          // grab root sits at the body centre
+const GRIP = new vec3(7.4, 7.0, 0)        // tilt pivot: the handle (where the hand is)
+const KETTLE_REST = new vec3(DRIPPER_X + 27, COUNTER_TOP_Y, DRIPPER_Z).add(BODY_C)   // root at rest
+const POUR_TILT = 30 * Math.PI / 180      // "show me" auto pour tilt (about +Z)
+// "show me": where the spout tip hangs while auto-pouring: just above the cone, a touch right.
+const POUR_TIP = new vec3(DRIPPER_X + 2.5, COUNTER_TOP_Y + CARAFE_H + CONE_H + 5, DRIPPER_Z)
+// Held: tilt grows with the flow (lower spout = steeper, faster pour).
+const HELD_TILT_MIN = 24 * Math.PI / 180
+const HELD_TILT_MAX = 42 * Math.PI / 180
 const BED_Y = COUNTER_TOP_Y + CARAFE_H + 6.2    // world height of the coffee bed
 const LIQ_MIN = 0.8                             // carafe-local liquid floor
 const LIQ_MAX = 9.4                             // ~2/3 of the carafe
@@ -90,25 +98,40 @@ interface BloomState {
   brewT: number
   pouredG: number
   totalG: number
+  coachMode: boolean
 }
 
 @component
 export class StandInV60 extends BaseScriptComponent {
   /** The cone object Bloom anchors to (public so Bloom/LEAF can find it). */
   public cone!: SceneObject
-  /** Preview payoff, exposed for LEAF: kettle tilt 0..1, stream shown, carafe level 0..1. */
+  /** Kettle tilt 0..1 (relative to the steepest held tilt), stream shown, carafe level 0..1. */
   public kettleTilt = 0
   public streamVisible = false
   public coffeeLevel = 0
+  /** Kettle is held (IK grab, or the LEAF hold hook). */
+  public held = false
+  /** IK grab only (mouse drag in Preview / hand on device). */
+  public manipHeld = false
+  public grabCount = 0
+  /** Spout over the dripper -> kettle tilts and pours. */
+  public overDripper = false
+  /** Live spout tip (world, cm). */
+  public spoutTip = vec3.zero()
 
   private kettle!: SceneObject
+  private kettleTiltSo!: SceneObject
   private stream!: SceneObject
   private coffee!: SceneObject
+  private cam: SceneObject | null = null
+  private angle = 0                       // current kettle tilt (rad)
+  private holdTip: vec3 | null = null      // LEAF hook: spout tip target relative to the rim
   private lastBrewT = 0
   private clock = 0
 
   onAwake(): void {
     const root = this.getSceneObject()
+    ;(global as any).standIn = this
 
     // ── Counter: 70 x 4 x 45 cm slab, top at COUNTER_TOP_Y ──
     const counter = this.part(root, "Counter", new vec3(DRIPPER_X, COUNTER_TOP_Y, DRIPPER_Z - 4))
@@ -164,8 +187,16 @@ export class StandInV60 extends BaseScriptComponent {
     }
     this.setCoffee(0)
 
-    // ── Gooseneck kettle (stand-in): body, lid + knob, thin curved spout, handle ──
+    // ── Gooseneck kettle (stand-in for the real kettle in the user's hand) ──
+    // Kettle (grab root at the body centre: collider + IK Interactable + Manipulation)
+    //   > KettleTilt (pivot at the handle) > KettleMesh
     this.kettle = this.part(root, "Kettle", KETTLE_REST)
+    this.kettleTiltSo = global.scene.createSceneObject("KettleTilt")
+    this.kettleTiltSo.setParent(this.kettle)
+    this.kettleTiltSo.getTransform().setLocalPosition(GRIP.sub(BODY_C))
+    const mesh = global.scene.createSceneObject("KettleMesh")
+    mesh.setParent(this.kettleTiltSo)
+    mesh.getTransform().setLocalPosition(GRIP.uniformScale(-1))
     {
       const b = newBuilder(LAYOUT_PNC)
       lathe(b, [[4.0, 0], [4.6, 0.9], [4.6, 8.8], [3.7, 10.8], [2.3, 11.9]], 40, STEEL_C)
@@ -182,8 +213,18 @@ export class StandInV60 extends BaseScriptComponent {
         new vec3(4.4, 2.6, 0), new vec3(7.0, 4.2, 0), new vec3(7.6, 7.6, 0),
         new vec3(6.0, 10.4, 0), new vec3(3.4, 11.2, 0),
       ], 5), 0.6, 0.6, 10, KNOB_C)
-      this.render(this.kettle, b)
+      this.render(mesh, b)
     }
+    const col = this.kettle.createComponent("Physics.ColliderComponent") as ColliderComponent
+    const shape = Shape.createBoxShape()
+    shape.size = new vec3(17, 15, 10)
+    col.shape = shape
+    this.kettle.createComponent(Interactable.getTypeName())
+    const manip = this.kettle.createComponent(InteractableManipulation.getTypeName()) as InteractableManipulation
+    manip.setCanRotate(false)
+    manip.setCanScale(false)
+    manip.onManipulationStart.add(() => { this.manipHeld = true; this.grabCount++; print("[StandIn] kettle grabbed") })
+    manip.onManipulationEnd.add(() => { this.manipHeld = false; print("[StandIn] kettle released") })
 
     // ── Water stream: unit cylinder (y 0..-1) scaled to the drop height each frame ──
     this.stream = this.part(root, "WaterStream", POUR_TIP)
@@ -194,7 +235,26 @@ export class StandInV60 extends BaseScriptComponent {
     }
     this.stream.enabled = false
 
-    this.createEvent("UpdateEvent").bind(() => this.onUpdate())
+    this.createEvent("OnStartEvent").bind(() => { this.cam = this.findCamera(null) })
+    // LateUpdate: runs after IK has moved the grabbed kettle this frame.
+    this.createEvent("LateUpdateEvent").bind(() => this.onUpdate())
+  }
+
+  /**
+   * LEAF test hook: simulate the hand holding the kettle so its spout tip sits at
+   * `rel` (cm, relative to the cone rim centre). null releases it.
+   */
+  public holdTipAt(rel: vec3 | null): void {
+    this.holdTip = rel
+  }
+
+  private rim(): vec3 {
+    return this.cone.getTransform().getWorldPosition().add(new vec3(0, CONE_H, 0))
+  }
+
+  /** Spout tip offset from the kettle root for a given tilt. */
+  private tipOffset(angle: number): vec3 {
+    return GRIP.sub(BODY_C).add(quat.fromEulerAngles(0, 0, angle).multiplyVec3(SPOUT_TIP.sub(GRIP)))
   }
 
   private onUpdate(): void {
@@ -202,28 +262,71 @@ export class StandInV60 extends BaseScriptComponent {
     this.clock += dt
     const bloom = (global as any).bloom as BloomState | undefined
     const brewing = !!bloom && bloom.phaseName === "brew"
-    const pouring = brewing && bloom!.stepKind === "pour" && !bloom!.paused
-
-    // Kettle: ease toward pour pose (spout over the cone) or back to rest.
-    const target = pouring ? 1 : 0
-    this.kettleTilt += (target - this.kettleTilt) * Math.min(1, dt * 3)
-    if (Math.abs(target - this.kettleTilt) < 0.002) this.kettleTilt = target
-    const k = this.kettleTilt
-    const e = k * k * (3 - 2 * k)
-    const rot = quat.fromEulerAngles(0, 0, POUR_TILT * e)
-    const pourBase = POUR_TIP.sub(quat.fromEulerAngles(0, 0, POUR_TILT).multiplyVec3(SPOUT_TIP))
-    const pos = vec3.lerp(KETTLE_REST, pourBase, e).add(new vec3(0, Math.sin(Math.PI * e) * 3, 0))
+    const showMe = !!bloom && !bloom.coachMode
+    const autoPour = showMe && brewing && bloom!.stepKind === "pour" && !bloom!.paused
     const kt = this.kettle.getTransform()
-    kt.setWorldPosition(pos)
-    kt.setWorldRotation(rot)
+    const rim = this.rim()
 
-    // Stream: from the live spout tip down to the coffee bed, only when fully tilted.
-    this.streamVisible = pouring && this.kettleTilt > 0.93
-    this.stream.enabled = this.streamVisible
-    if (this.streamVisible) {
-      const tip = kt.getWorldTransform().multiplyPoint(SPOUT_TIP)
+    this.held = this.manipHeld || this.holdTip !== null
+    let pos = kt.getWorldPosition()
+    let targetAngle = 0
+    let pouring = false
+    let flow = 0
+
+    if (this.held) {
+      if (this.holdTip) {
+        pos = rim.add(this.holdTip).sub(this.tipOffset(this.angle))
+      } else if (this.cam) {
+        // Preview assist: a mouse has 2 DOF, so keep the grabbed kettle on the
+        // vertical plane through the dripper (the cursor ray decides where on it).
+        const c = this.cam.getTransform().getWorldPosition()
+        const d = pos.sub(c)
+        if (Math.abs(d.z) > 1e-3) {
+          const t = (rim.z - c.z) / d.z
+          if (t > 0) pos = c.add(d.uniformScale(t))
+        }
+      }
+      // keep the held kettle within arm's reach of the dripper (and above the counter)
+      pos.x = Math.min(rim.x + 45, Math.max(rim.x - 35, pos.x))
+      pos.y = Math.min(rim.y + 35, Math.max(COUNTER_TOP_Y + BODY_C.y, pos.y))
+      if (this.holdTip === null) pos.z = rim.z
+      const tip = pos.add(this.tipOffset(this.angle))
+      const rel = tip.sub(rim)
+      const off = Math.sqrt(rel.x * rel.x + rel.z * rel.z)
+      const r = this.overDripper ? OVER_EXIT_R : OVER_ENTER_R
+      this.overDripper = off < r && rel.y > -1 && rel.y < OVER_MAX_H
+      if (this.overDripper) {
+        flow = flowFromHeight(rel.y)
+        const n = (flow - FLOW_MIN) / (FLOW_MAX - FLOW_MIN)
+        targetAngle = HELD_TILT_MIN + (HELD_TILT_MAX - HELD_TILT_MIN) * n
+      }
+      this.angle += (targetAngle - this.angle) * Math.min(1, dt * 6)
+      pouring = this.overDripper && this.angle > HELD_TILT_MIN * 0.85
+    } else {
+      this.overDripper = false
+      // Not held: "show me" auto pour, otherwise back to rest.
+      targetAngle = autoPour ? POUR_TILT : 0
+      const goal = autoPour ? POUR_TIP.sub(this.tipOffset(POUR_TILT)) : KETTLE_REST
+      const k = Math.min(1, dt * 4)
+      this.angle += (targetAngle - this.angle) * k
+      pos = vec3.lerp(pos, goal, k)
+      pouring = autoPour && this.angle > POUR_TILT * 0.93
+      flow = 5
+    }
+    kt.setWorldPosition(pos)
+    kt.setWorldRotation(quat.quatIdentity())
+    this.kettleTiltSo.getTransform().setLocalRotation(quat.fromEulerAngles(0, 0, this.angle))
+    this.kettleTilt = this.angle / HELD_TILT_MAX
+    this.spoutTip = pos.add(this.tipOffset(this.angle))
+
+    // Stream: from the live spout tip down to the coffee bed; thicker when faster.
+    this.streamVisible = pouring
+    this.stream.enabled = pouring
+    if (pouring) {
+      const tip = this.spoutTip
       const len = Math.max(0.5, tip.y - BED_Y)
-      const w = 0.17 * (1 + 0.18 * Math.sin(this.clock * 23) + 0.08 * Math.sin(this.clock * 41))
+      const w = (0.4 + 0.04 * flow)   // v5: thicker, clearly visible stream
+        * 1 * (1 + 0.18 * Math.sin(this.clock * 23) + 0.08 * Math.sin(this.clock * 41))
       const st = this.stream.getTransform()
       st.setWorldPosition(tip)
       st.setWorldRotation(quat.quatIdentity())
@@ -242,6 +345,17 @@ export class StandInV60 extends BaseScriptComponent {
       if (bloom.phaseName === "done") this.coffeeLevel = Math.max(this.coffeeLevel, goal)
     }
     this.setCoffee(this.coffeeLevel)
+  }
+
+  private findCamera(parent: SceneObject | null): SceneObject | null {
+    const n = parent ? parent.getChildrenCount() : global.scene.getRootObjectsCount()
+    for (let i = 0; i < n; i++) {
+      const so = parent ? parent.getChild(i) : global.scene.getRootObject(i)
+      if (so.getComponent("Component.Camera")) return so
+      const r = this.findCamera(so)
+      if (r) return r
+    }
+    return null
   }
 
   private setCoffee(level: number): void {

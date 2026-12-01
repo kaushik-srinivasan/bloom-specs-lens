@@ -1,9 +1,16 @@
-// Bloom.ts — hands-free V60 pour-over coach for Specs.
+// Bloom.ts — glance-free V60 pour-over coach for Specs (eyes stay on the pour).
 //
 // Flow: PLACE ("Place here" marker on the cone) -> RECIPE (card: Light/Bold,
-// demo speed, Start) -> BREW (timer-driven steps: spiral, filling ring, target
-// label, carafe line, ticks/chime, edge arrow, small Pause) -> DONE ("Done - m:ss"
-// card + Brew again; fades after 20 s) -> RECIPE.
+// "coach my pour" / "show me", demo speed, Start) -> BREW (timed steps: spiral,
+// ring, target label, carafe line, ticks/chime, edge arrow, small Pause) -> DONE
+// ("Done - m:ss" card + Brew again; fades after 20 s) -> RECIPE.
+//
+// Coach mode (default): the user holds the kettle. Bloom estimates the flow from
+// the spout height above the rim (lower = faster, ~2-12 g/s) and integrates it
+// while the stream lands in the cone. The ring fills from the estimated grams,
+// "stop" + chime when the step target is reached, and live cues ("slower",
+// "faster", "centre") coach the pour. It is an estimate, not a scale.
+// Show-me mode: the stand-in kettle pours by itself and the ring follows time.
 //
 // Everything after placement is parented to one BrewAnchor that is dropped on the
 // V60 cone, so walking around keeps it on the cone at real size.
@@ -15,8 +22,8 @@ import {RoundedRectangle} from "UIKit.lspkg/Scripts/Visuals/RoundedRectangle/Rou
 import {System3} from "UIKit.lspkg/Scripts/Themes/System-3.0/System3"
 import {ThemeService} from "UIKit.lspkg/Scripts/Themes/ThemeService"
 import {
-  CARAFE_H, CARAFE_R, CONE_H, LAYOUT_PN, RIM_WORLD, annulusArc, band, clearBuilder, fmtTime,
-  newBuilder, spiralRibbon,
+  CARAFE_H, CARAFE_R, CONE_H, CONE_TOP_R, LAYOUT_PN, RIM_WORLD, annulusArc, band, clearBuilder,
+  flowFromHeight, fmtTime, newBuilder, spiralRibbon,
 } from "./BloomLayout"
 
 const GLOW_MAT = requireAsset("../Materials/BloomGlow.mat") as Material
@@ -63,15 +70,30 @@ const RING_W = 1.8          // thick enough to read from ~100 cm at a shallow an
 const GUIDE_TILT_DEG = 16
 // Layout is sized for the Specs preview FOV (~33 x 40 deg in a portrait panel):
 // at ~100 cm everything below sits within about +/-26 cm of the dripper.
-const LABEL_POS = new vec3(0, 8.5, 0)        // centred above the ring
+const LABEL_POS = new vec3(-4, 8.5, 0)       // above the ring, nudged left so the held kettle never covers it
 const CARD_POS = new vec3(-18, -3, 3)        // left of the dripper
-const PAUSE_POS = new vec3(17, -7, 3)        // right, small and dim
+// v3: Pause moved LEFT of the dripper - the held kettle now occupies the right side.
+const PAUSE_POS = new vec3(-17, -9, 3)
+// Coaching cue: left of the spiral, big and bright, one at a time.
+const CUE_POS = new vec3(-14, 2.5, 4)
+const CENTRE_TOL = 2.5      // cm off the cone centre before "centre"
+const PACE_TOL = 0.3        // +/-30% of the step's pace before "slower"/"faster"
+const CUE_DEBOUNCE = 0.4    // s a condition must hold before its cue shows
+const CUE_LINGER = 1.5      // s a corrected cue lingers (dimmed) before fading
+const GREEN_S = 1.5         // ring flashes green this long when the target is reached
 const DONE_POS = new vec3(-18, -1, 3)
 const CARD_W = 15
 
 // Colours (additive display: bright and saturated, never dark).
 const WHITE = new vec4(1, 1, 1, 1)
-const DIM_TXT = new vec4(1, 1, 1, 0.65)
+const DIM_TXT = new vec4(1, 1, 1, 0.9)    // v3: small labels brighter
+const GREEN = new vec4(0.45, 1.0, 0.55, 1)
+const CUE_C: {[k: string]: vec4} = {
+  slower: new vec4(1.0, 0.62, 0.3, 1),
+  faster: new vec4(0.55, 0.95, 1.0, 1),
+  centre: new vec4(1.0, 0.75, 0.2, 1),
+  stop: GREEN,
+}
 const CYAN = new vec4(0.55, 0.95, 1.0, 1)
 const SPIRAL_C = new vec4(0.8, 1.0, 1.0, 1)   // near-white cyan: brightest thing in view
 const AMBER = new vec4(1.0, 0.7, 0.15, 1)
@@ -88,6 +110,7 @@ const GLYPH_CM_PER_SIZE = 3.0 / 48
 // Measured in preview: world Text renders ~half the em height assumed above,
 // so every role is scaled up to stay readable from ~100 cm (and in a 1080p video).
 const TEXT_SCALE = 1.8
+const SMALL = 1.3   // v3: small labels (hints, countdown, Pause, arrow label) 1.3x
 
 enum Phase {Place, Recipe, Brew, Done}
 
@@ -159,6 +182,22 @@ export class Bloom extends BaseScriptComponent {
   public chimeCount = 0
   public attentionCount = 0
   public doneText = ""
+  // ── Coach mode (pour estimate) ──
+  public coachMode = true
+  /** Estimated water poured so far (g): integral of the estimated flow while the stream is on the cone. */
+  public estG = 0
+  public flowGps = 0
+  public kettleHeld = false
+  public pouringOnCone = false
+  public spoutOffCm = 0
+  public spoutHeightCm = 0
+  public offCentre = false
+  /** Cue on screen ("" when hidden) and the condition currently true. */
+  public cueText = ""
+  public cueWanted = ""
+  public cueAlpha = 0
+  public ringGreen = false
+  public targetReachedCount = 0
   /** Test hook: when > 0 replaces the brew speed multiplier (LEAF only). */
   public timeScaleOverride = 0
 
@@ -182,6 +221,19 @@ export class Bloom extends BaseScriptComponent {
   private lightBtn!: Button
   private boldBtn!: Button
   private demoSwitch!: Switch
+  private coachBtn!: Button
+  private coachLabel!: Text
+  private modeHint!: Text
+  private cueRoot!: SceneObject
+  private cueLabel!: Text
+  private cueArrow!: Glow
+  private cueShown = ""
+  private cueCand = ""
+  private cueCandT = 0
+  private cueClearT = 0
+  private spoutRel = vec3.zero()
+  private reachedSteps = new Set<number>()
+  private greenUntil = 0
   private pauseRoot!: SceneObject
   private pauseLabel!: Text
   private restartBtnSo!: SceneObject
@@ -217,6 +269,7 @@ export class Bloom extends BaseScriptComponent {
     this.anchor.getTransform().setWorldPosition(RIM_WORLD)
     this.buildGuides()
     this.buildLabel()
+    this.buildCue()
     this.buildRecipeCard()
     this.buildPause()
     this.buildDoneCard()
@@ -265,7 +318,8 @@ export class Bloom extends BaseScriptComponent {
     const b = host.createComponent(Button.getTypeName()) as Button
     b.size = new vec3(w, h, 1)
     b.setVariant({style: "Prism"})   // bright glassy fill: reads on the additive display
-    this.txt(this.obj(host, "Label", new vec3(0, 0, 0.5)), label, labelSize, w - 1, WHITE)
+    const lt = this.txt(this.obj(host, "Label", new vec3(0, 0, 1.0)), label, labelSize, w - 1, WHITE)
+    lt.depthTest = false   // v3.1: never clipped by the Prism glass (Pause label was cut)
     b.onTriggerUp.add(() => onPress())
     return b
   }
@@ -284,9 +338,9 @@ export class Bloom extends BaseScriptComponent {
     const tHost = this.obj(this.marker, "MarkerText", new vec3(0, 7.5, 0))
     tHost.createComponent("Component.Canvas")
     this.markerText = this.txt(tHost, "Place here", 46, 24, WHITE)
-    const sub = this.obj(this.marker, "MarkerHint", new vec3(0, 5, 0))
+    const sub = this.obj(this.marker, "MarkerHint", new vec3(0, 4.7, 0))
     sub.createComponent("Component.Canvas")
-    this.txt(sub, "pinch to anchor on the dripper", 26, 32, DIM_TXT, HorizontalAlignment.Center, 500)
+    this.txt(sub, "pinch to anchor on the dripper", 26 * SMALL, 42, DIM_TXT, HorizontalAlignment.Center, 600)
 
     const col = this.marker.createComponent("Physics.ColliderComponent") as ColliderComponent
     const sphere = Shape.createSphereShape()
@@ -329,8 +383,8 @@ export class Bloom extends BaseScriptComponent {
     // Centred above the ring; ~2.9 cm target line, ~2 cm countdown.
     const t = this.obj(this.labelRoot, "TargetLabel", new vec3(0, 2.4, 0))
     this.targetLabel = this.txt(t, "", 64, 40, WHITE, HorizontalAlignment.Center, 800)
-    const c = this.obj(this.labelRoot, "CountdownLabel", new vec3(0, -1.9, 0))
-    this.countdownLabel = this.txt(c, "", 40, 44, new vec4(1, 1, 1, 0.92), HorizontalAlignment.Center, 700)
+    const c = this.obj(this.labelRoot, "CountdownLabel", new vec3(0, -2.3, 0))
+    this.countdownLabel = this.txt(c, "", 40 * SMALL, 50, WHITE, HorizontalAlignment.Center, 700)
     this.labelRoot.enabled = false
   }
 
@@ -339,24 +393,32 @@ export class Bloom extends BaseScriptComponent {
     this.card.createComponent("Component.Canvas")
     const plate = this.card.createComponent(RoundedRectangle.getTypeName()) as RoundedRectangle
     const bw = CARD_W - 1.5
-    plate.size = new vec2(CARD_W, 22)
+    plate.size = new vec2(CARD_W, 28)
     plate.cornerRadius = 1.4
     plate.backgroundColor = new vec4(0.14, 0.14, 0.16, 1)
     const content = this.obj(this.card, "Content", new vec3(0, 0, 0.6))
-    this.txt(this.obj(content, "Title", new vec3(0, 8.9, 0)), "Bloom  ·  V60", 30, bw, WHITE)
-    this.txt(this.obj(content, "Hint", new vec3(0, 6.9, 0)), "pick a recipe  ·  pace guide, not a scale", 16, bw, DIM_TXT,
-      HorizontalAlignment.Center, 500)
-    this.lightBtn = this.button(content, "LightButton", "Light 15:250", new vec3(0, 3.9, 0), bw, 3.5, 27,
+    this.txt(this.obj(content, "Title", new vec3(0, 12.0, 0)), "Bloom  ·  V60", 30, bw, WHITE)
+    this.txt(this.obj(content, "Hint", new vec3(0, 9.9, 0)), "pick a recipe, then Start", 16 * SMALL, bw, DIM_TXT,
+      HorizontalAlignment.Center, 600)
+    this.lightBtn = this.button(content, "LightButton", "Light 15:250", new vec3(0, 6.8, 0), bw, 3.5, 27,
       () => this.selectRecipe("light"))
-    this.boldBtn = this.button(content, "BoldButton", "Bold 18:270", new vec3(0, -0.1, 0), bw, 3.5, 27,
+    this.boldBtn = this.button(content, "BoldButton", "Bold 18:270", new vec3(0, 2.9, 0), bw, 3.5, 27,
       () => this.selectRecipe("bold"))
     this.lightBtn.setIsToggleable(true)
     this.boldBtn.setIsToggleable(true)
 
-    const row = this.obj(content, "DemoSpeedRow", new vec3(0, -3.8, 0))
-    this.txt(this.obj(row, "Label", new vec3(-2.3, 0, 0)), "demo speed 3x", 22, 9, WHITE,
+    // Mode: "coach my pour" (you hold the kettle; Bloom estimates the pour) vs "show me" (auto).
+    this.coachBtn = this.button(content, "CoachToggle", "coach my pour", new vec3(0, -1.0, 0), bw, 3.3, 25,
+      () => this.setCoachMode(!this.coachMode))
+    this.coachBtn.setIsToggleable(true)
+    this.coachLabel = this.coachBtn.getSceneObject().getChild(0).getComponent("Component.Text") as Text
+    this.modeHint = this.txt(this.obj(content, "ModeHint", new vec3(0, -3.6, 0)), "", 15 * SMALL, bw, DIM_TXT,
+      HorizontalAlignment.Center, 600)
+
+    const row = this.obj(content, "DemoSpeedRow", new vec3(0, -6.6, 0))
+    this.txt(this.obj(row, "Label", new vec3(-2.6, 0, 0)), "demo speed 3x", 22 * SMALL, 9, WHITE,
       HorizontalAlignment.Left, 600)
-    const swHost = this.obj(row, "DemoSpeedSwitch", new vec3(4.3, 0, 0.3))
+    const swHost = this.obj(row, "DemoSpeedSwitch", new vec3(4.6, 0, 0.3))
     this.demoSwitch = swHost.createComponent(Switch.getTypeName()) as Switch
     // Prism style (pre-init; no public setter): the default Flat style is a dark
     // pill that disappears on the additive display.
@@ -364,19 +426,45 @@ export class Bloom extends BaseScriptComponent {
     this.demoSwitch.size = new vec3(5.2, 2.6, 1)
     this.demoSwitch.onFinished.add((on: boolean) => { this.demoSpeed = on })
 
-    this.button(content, "StartButton", "Start", new vec3(0, -7.9, 0), bw, 4.3, 34, () => this.startBrew())
+    this.button(content, "StartButton", "Start", new vec3(0, -10.9, 0), bw, 4.3, 34, () => this.startBrew())
+    this.syncMode()
+  }
+
+  private buildCue(): void {
+    // One big, bright coaching cue next to the spiral ("slower" / "faster" /
+    // "centre" + arrow / "stop"), shown only while pouring.
+    this.cueRoot = this.obj(this.anchor, "CoachCue", CUE_POS)
+    const th = this.obj(this.cueRoot, "CueText")
+    th.createComponent("Component.Canvas")
+    this.cueLabel = this.txt(th, "", 78, 16, WHITE, HorizontalAlignment.Center, 800)
+    this.cueArrow = new Glow(this.cueRoot, "CueArrow", new vec3(0, -3.9, 0.1))
+    // arrow pointing +X in the cue's XY plane (~3.4 cm)
+    this.cueArrow.b.appendVerticesInterleaved([
+      1.9, 0, 0, 0, 0, 1,
+      -0.4, 1.4, 0, 0, 0, 1,
+      -0.4, -1.4, 0, 0, 0, 1,
+      -0.4, 0.45, 0, 0, 0, 1,
+      -1.6, 0.45, 0, 0, 0, 1,
+      -1.6, -0.45, 0, 0, 0, 1,
+      -0.4, -0.45, 0, 0, 0, 1,
+    ])
+    this.cueArrow.b.appendIndices([0, 1, 2, 3, 4, 5, 3, 5, 6])
+    this.cueArrow.commit()
+    this.cueArrow.color = CUE_C.centre
+    this.cueArrow.snap(0)
+    this.cueRoot.enabled = false
   }
 
   private buildPause(): void {
     this.pauseRoot = this.obj(this.anchor, "PauseRoot", PAUSE_POS)
     this.pauseRoot.createComponent("Component.Canvas")
-    const pb = this.button(this.pauseRoot, "PauseButton", "", new vec3(0, 0, 0), 8, 3.4, 26,
+    const pb = this.button(this.pauseRoot, "PauseButton", "", new vec3(0, 0, 0), 10, 4.3, 26 * SMALL,
       () => this.togglePause())
-    pb.opacity = 0.8
+    pb.opacity = 0.9
     this.pauseLabel = pb.getSceneObject().getChild(0).getComponent("Component.Text") as Text
     this.pauseLabel.text = "Pause"
     this.pauseLabel.textFill.color = DIM_TXT
-    const rb = this.button(this.pauseRoot, "RestartButton", "Restart", new vec3(0, -3.6, 0), 7, 3, 24,
+    const rb = this.button(this.pauseRoot, "RestartButton", "Restart", new vec3(0, -4.6, 0), 9, 3.8, 24 * SMALL,
       () => this.goRecipe())
     this.restartBtnSo = rb.getSceneObject()
     this.restartBtnSo.enabled = false
@@ -415,7 +503,7 @@ export class Bloom extends BaseScriptComponent {
     this.arrow.mat.mainPass.depthTest = false
     this.arrowLabelSo = this.obj(this.arrow.so, "EdgeArrowLabel")
     this.arrowLabelSo.createComponent("Component.Canvas")
-    this.arrowLabel = this.txt(this.arrowLabelSo, "dripper", 24, 12, ARROW_C, HorizontalAlignment.Center, 700)
+    this.arrowLabel = this.txt(this.arrowLabelSo, "dripper", 24 * SMALL, 14, ARROW_C, HorizontalAlignment.Center, 700)
     this.arrowLabel.depthTest = false
     this.arrow.snap(0)
   }
@@ -482,6 +570,21 @@ export class Bloom extends BaseScriptComponent {
     if (this.demoSwitch.isOn !== on) this.demoSwitch.isOn = on
   }
 
+  /** Card toggle: "coach my pour" (default) vs "show me" (automatic kettle, time-driven ring). */
+  public setCoachMode(on: boolean): void {
+    if (this.phase === Phase.Brew) return
+    this.coachMode = on
+    this.syncMode()
+    print(`[Bloom] mode ${on ? "coach" : "show me"}`)
+  }
+
+  private syncMode(): void {
+    if (!this.coachLabel) return
+    this.coachLabel.text = this.coachMode ? "coach my pour" : "show me (auto)"
+    this.modeHint.text = this.coachMode ? "grab the kettle  ·  estimate, not a scale" : "the kettle pours by itself"
+    if (this.coachBtn.isOn !== this.coachMode) this.coachBtn.isOn = this.coachMode
+  }
+
   public startBrew(): void {
     if (this.phase !== Phase.Recipe) return
     this.brewT = 0
@@ -494,8 +597,13 @@ export class Bloom extends BaseScriptComponent {
     this.chimedSteps.clear()
     this.attnSteps.clear()
     this.lastFillSegs = -1
+    this.estG = 0
+    this.flowGps = 0
+    this.reachedSteps.clear()
+    this.greenUntil = 0
+    this.targetReachedCount = 0
     this.setPhase(Phase.Brew)
-    print(`[Bloom] start ${this.recipeId} demo=${this.demoSpeed}`)
+    print(`[Bloom] start ${this.recipeId} demo=${this.demoSpeed} mode=${this.coachMode ? "coach" : "show me"}`)
   }
 
   public togglePause(): void {
@@ -533,6 +641,8 @@ export class Bloom extends BaseScriptComponent {
       this.stepKind = ""
       this.targetText = ""
       this.countdownText = ""
+      this.offCentre = false
+      this.ringGreen = false
     }
     // Ring track: faint "here's your dripper" in recipe, gone when done.
     this.ringTrack.target = p === Phase.Recipe || p === Phase.Brew ? 1 : 0
@@ -570,8 +680,15 @@ export class Bloom extends BaseScriptComponent {
       this.doneTimer += dt
       if (this.doneTimer >= DONE_FADE_S) this.goRecipe()
     }
+    if (this.phase !== Phase.Brew) { this.cueWanted = ""; this.offCentre = false }
+    this.updateCue(dt)
 
-    // spiral slow rotation (pour circle)
+    // spiral slow rotation (pour circle); turns amber while the stream is off-centre
+    const sc = this.offCentre ? AMBER : SPIRAL_C
+    if (this.spiral.color !== sc) {
+      this.spiral.color = sc
+      this.spiralHalo.color = new vec4(sc.x, sc.y, sc.z, 0.35)
+    }
     const rot = quat.fromEulerAngles(0, -this.clock * 0.7, 0)
     this.spiral.so.getTransform().setLocalRotation(rot)
     this.spiralHalo.so.getTransform().setLocalRotation(rot)
@@ -595,10 +712,12 @@ export class Bloom extends BaseScriptComponent {
     if (!this.paused) this.brewT += dt * speed
     this.totalT += this.paused ? dt : dt * speed
 
+    const streaming = this.sensePour(dt, speed)
+
     const end = r.steps[r.steps.length - 1].end
     this.totalG = r.total
     if (this.brewT >= end) {
-      this.pouredG = r.total
+      this.pouredG = this.coachMode ? this.estG : r.total
       this.brewT = end
       this.play(this.chimeAudio, "chime")
       this.doneText = `Done - ${fmtTime(this.totalT)}`
@@ -654,7 +773,44 @@ export class Bloom extends BaseScriptComponent {
     let sub: string
     let color = CYAN
     let ringA = 1
-    if (s.kind === "pour") {
+    let fill = frac
+    let want = ""
+    this.offCentre = false
+    if (s.kind === "pour" && this.coachMode) {
+      // ── Coach: ring fills from the estimated grams toward the step target ──
+      this.spiral.target = 1
+      const prevT = i > 0 ? r.steps[i - 1].target : 0
+      const stepG = s.target - prevT
+      const pace = stepG / (s.end - s.start)          // g per brew-second
+      fill = Math.min(1, Math.max(0, (this.estG - prevT) / stepG))
+      const reached = this.estG >= s.target - 0.5
+      if (reached && !this.reachedSteps.has(i)) {
+        this.reachedSteps.add(i)
+        this.chimedSteps.add(i)       // no second chime when the step's time ends
+        this.targetReachedCount++
+        this.greenUntil = this.clock + GREEN_S
+        this.play(this.chimeAudio, "chime")
+        print(`[Bloom] target ${s.target} g reached (est ${this.estG.toFixed(1)} g) - stop`)
+      }
+      label = reached ? "stop" : s.label
+      const left = `${fmtTime(remaining)} left`
+      sub = !this.kettleHeld && !reached && this.estG < prevT + 1
+        ? `grab the kettle  ·  ${left}`
+        : `~${Math.round(this.estG)} g (est.)  ·  ${left}`
+      this.pouredG = this.estG
+      if (this.clock < this.greenUntil) color = GREEN
+      else if (warnEnd && !reached) color = AMBER
+      this.setCarafeLevel(r, s.target, 1)
+      // Live cues (only while pouring, one at a time): stop > centre > slower > faster.
+      if (streaming && !this.paused) {
+        this.offCentre = this.spoutOffCm > CENTRE_TOL
+        if (reached) want = "stop"
+        else if (this.offCentre) want = "centre"
+        else if (this.flowGps > pace * (1 + PACE_TOL)) want = "slower"
+        else if (this.flowGps < pace * (1 - PACE_TOL)) want = "faster"
+      }
+    } else if (s.kind === "pour") {
+      // ── Show me: the kettle pours by itself, the ring follows time ──
       this.spiral.target = 1
       label = s.label
       const prevT = i > 0 ? r.steps[i - 1].target : 0
@@ -673,7 +829,7 @@ export class Bloom extends BaseScriptComponent {
       } else {
         label = s.label
         sub = s.kind === "drawdown" ? `done in ${fmtTime(remaining)}` : fmtTime(remaining)
-        this.pouredG = s.target
+        this.pouredG = this.coachMode ? this.estG : s.target
         this.carafeLine.target = 0
       }
     }
@@ -681,12 +837,84 @@ export class Bloom extends BaseScriptComponent {
       color = PAUSED_C
       sub = `paused  ·  ${sub}`
     }
+    this.cueWanted = want
     this.ringFill.target = ringA
     this.ringAmber = color === AMBER
-    this.ringFrac = frac
-    this.setFill(frac, color)
+    this.ringGreen = color === GREEN
+    this.ringFrac = fill
+    this.setFill(fill, color)
     if (label !== this.targetText) { this.targetText = label; this.targetLabel.text = label }
     if (sub !== this.countdownText) { this.countdownText = sub; this.countdownLabel.text = sub }
+  }
+
+  /**
+   * Read the kettle (stand-in: global.standIn; on device this would be the
+   * tracked hand holding the kettle) and integrate the estimated flow while the
+   * stream lands in the cone. Returns true while the kettle is pouring.
+   */
+  private sensePour(dt: number, speed: number): boolean {
+    const k = (global as any).standIn as {held: boolean; streamVisible: boolean; spoutTip: vec3} | undefined
+    this.kettleHeld = !!k && k.held
+    const streaming = !!k && k.streamVisible
+    let flowRaw = 0
+    if (streaming) {
+      const rel = k!.spoutTip.sub(this.anchor.getTransform().getWorldPosition())
+      this.spoutRel = rel
+      this.spoutHeightCm = rel.y
+      this.spoutOffCm = Math.sqrt(rel.x * rel.x + rel.z * rel.z)
+      flowRaw = flowFromHeight(rel.y)
+    }
+    // water doesn't start/stop instantly
+    this.flowGps += (flowRaw - this.flowGps) * Math.min(1, dt * 6)
+    if (!streaming && this.flowGps < 0.05) this.flowGps = 0
+    this.pouringOnCone = streaming && this.spoutOffCm < CONE_TOP_R - 0.3
+    // flow is in grams per brew-second, so demo speed scales it with the clock
+    if (this.coachMode && this.pouringOnCone && !this.paused) this.estG += this.flowGps * dt * speed
+    return streaming
+  }
+
+  /** One cue at a time: debounced in, lingers dimmed for CUE_LINGER s once corrected, then fades. */
+  private updateCue(dt: number): void {
+    const want = this.cueWanted
+    if (want !== this.cueCand) { this.cueCand = want; this.cueCandT = 0 } else this.cueCandT += dt
+    const debounce = want === "stop" ? 0 : CUE_DEBOUNCE
+    if (want !== "" && want !== this.cueShown && this.cueCandT >= debounce) {
+      this.cueShown = want
+      this.cueLabel.text = want
+      this.cueRoot.enabled = true
+      print(`[Bloom] cue ${want}`)
+    }
+    let target = 0
+    if (this.cueShown !== "" && want === this.cueShown) {
+      target = 1
+      this.cueClearT = 0
+    } else if (this.cueShown !== "") {
+      this.cueClearT += dt
+      target = this.cueClearT < CUE_LINGER ? 0.55 : 0
+    }
+    const rate = target > this.cueAlpha ? 10 : 4
+    this.cueAlpha += (target - this.cueAlpha) * Math.min(1, dt * rate)
+    if (target === 0 && this.cueAlpha < 0.02) {
+      this.cueAlpha = 0
+      if (this.cueShown !== "") { this.cueShown = ""; this.cueRoot.enabled = false }
+    }
+    this.cueText = this.cueAlpha > 0.05 ? this.cueShown : ""
+    if (this.cueShown === "") return
+    const c = CUE_C[this.cueShown] ?? WHITE
+    this.cueLabel.textFill.color = new vec4(c.x, c.y, c.z, this.cueAlpha)
+    // "centre": arrow points from the stream toward the cone centre, in the user's view
+    if (this.cueShown === "centre" && this.cam) {
+      const d = this.anchor.getTransform().getWorldPosition().sub(this.cam.getTransform().getWorldPosition())
+      const away = new vec3(d.x, 0, d.z).normalize()
+      const right = away.cross(vec3.up())
+      const corr = new vec3(-this.spoutRel.x, 0, -this.spoutRel.z)
+      const sx = corr.dot(right)
+      const sy = corr.dot(away)
+      this.cueArrow.so.getTransform().setLocalRotation(quat.fromEulerAngles(0, 0, Math.atan2(sy, sx)))
+      this.cueArrow.snap(this.cueAlpha)
+    } else {
+      this.cueArrow.snap(0)
+    }
   }
 
   private setFill(frac: number, color: vec4): void {
@@ -744,7 +972,7 @@ export class Bloom extends BaseScriptComponent {
     const inv = rot.invert()
     const lt = this.arrowLabelSo.getTransform()
     lt.setLocalRotation(inv)
-    lt.setLocalPosition(inv.multiplyVec3(new vec3(0, -4.2, 0)))
+    lt.setLocalPosition(inv.multiplyVec3(new vec3(0, -4.6, 0)))
     this.arrowLabel.textFill.color = new vec4(ARROW_C.x, ARROW_C.y, ARROW_C.z, this.arrow.alpha)
   }
 
@@ -777,13 +1005,14 @@ export class Bloom extends BaseScriptComponent {
     const lightOn = this.recipeId === "light"
     if (this.lightBtn.isOn !== lightOn) this.lightBtn.isOn = lightOn
     if (this.boldBtn.isOn !== !lightOn) this.boldBtn.isOn = !lightOn
+    if (this.coachBtn.isOn !== this.coachMode) this.coachBtn.isOn = this.coachMode
   }
 
   /** Yaw cards and labels to face the user (stay level). */
   private faceUser(): void {
     if (!this.cam) return
     const camPos = this.cam.getTransform().getWorldPosition()
-    for (const so of [this.card, this.doneCard, this.labelRoot, this.pauseRoot, this.marker]) {
+    for (const so of [this.card, this.doneCard, this.labelRoot, this.pauseRoot, this.marker, this.cueRoot]) {
       if (!so.enabled) continue
       const t = so.getTransform()
       const d = camPos.sub(t.getWorldPosition())
