@@ -81,7 +81,9 @@ const PACE_TOL = 0.3        // +/-30% of the step's pace before "slower"/"faster
 const CUE_DEBOUNCE = 0.4    // s a condition must hold before its cue shows
 const CUE_LINGER = 1.5      // s a corrected cue lingers (dimmed) before fading
 const GREEN_S = 1.5         // ring flashes green this long when the target is reached
-const DONE_POS = new vec3(-18, -1, 3)
+const EARLY_EST_G = 5       // below this many estimated grams in a pour step the sub-line says "pouring..."
+// v8: Done card centred over the dripper rim, at the "pour to N g" label height (LABEL_POS.y + 2.4).
+const DONE_POS = new vec3(0, LABEL_POS.y + 2.4, 0)
 const CARD_W = 15
 
 // Colours (additive display: bright and saturated, never dark).
@@ -103,7 +105,8 @@ const PAUSED_C = new vec4(0.75, 0.75, 0.8, 1)
 const ARROW_C = new vec4(1.0, 0.78, 0.2, 1)
 const ARROW_DIST = 50
 const ARROW_EDGE_X = 6
-const ARROW_EDGE_Y = 4
+const ARROW_EDGE_Y = 3      // v8: 2x arrow + label; pulled in so the label stays on the display when pointing down
+const ARROW_SIZE = 2        // v8: arrow + label scale (2x the v7 size)
 
 // Text roles: Text.size -> em height ~ size * 0.0625 cm. Target label ~2 cm.
 const GLYPH_CM_PER_SIZE = 3.0 / 48
@@ -489,12 +492,13 @@ export class Bloom extends BaseScriptComponent {
     // camera, with a "dripper" label that stays upright under it.
     const parent = this.cam ?? this.root
     this.arrow = new Glow(parent, "EdgeArrow", new vec3(0, 0, -ARROW_DIST))
-    // triangle pointing +Y in the camera XY plane (built in XZ then rotated); ~4 cm
+    // triangle pointing +Y in the camera XY plane (built in XZ then rotated); ~4 cm x ARROW_SIZE
     const b = this.arrow.b
+    const s = ARROW_SIZE
     b.appendVerticesInterleaved([
-      0, 0, -2.8, 0, 1, 0,
-      -2.0, 0, 1.2, 0, 1, 0,
-      2.0, 0, 1.2, 0, 1, 0,
+      0, 0, -2.8 * s, 0, 1, 0,
+      -2.0 * s, 0, 1.2 * s, 0, 1, 0,
+      2.0 * s, 0, 1.2 * s, 0, 1, 0,
       0, 0, 0.0, 0, 1, 0,
     ])
     b.appendIndices([0, 1, 3, 0, 3, 2])
@@ -503,7 +507,7 @@ export class Bloom extends BaseScriptComponent {
     this.arrow.mat.mainPass.depthTest = false
     this.arrowLabelSo = this.obj(this.arrow.so, "EdgeArrowLabel")
     this.arrowLabelSo.createComponent("Component.Canvas")
-    this.arrowLabel = this.txt(this.arrowLabelSo, "dripper", 24 * SMALL, 14, ARROW_C, HorizontalAlignment.Center, 700)
+    this.arrowLabel = this.txt(this.arrowLabelSo, "dripper", 24 * SMALL * ARROW_SIZE, 14 * ARROW_SIZE, ARROW_C, HorizontalAlignment.Center, 700)
     this.arrowLabel.depthTest = false
     this.arrow.snap(0)
   }
@@ -794,9 +798,12 @@ export class Bloom extends BaseScriptComponent {
       }
       label = reached ? "stop" : s.label
       const left = `${fmtTime(remaining)} left`
+      // Early in a pour the estimate is too small to be meaningful: say "pouring..." until 5 g.
       sub = !this.kettleHeld && !reached && this.estG < prevT + 1
         ? `grab the kettle  ·  ${left}`
-        : `~${Math.round(this.estG)} g (est.)  ·  ${left}`
+        : this.estG - prevT < EARLY_EST_G
+          ? `pouring...  ·  ${left}`
+          : `~${Math.round(this.estG)} g (est.)  ·  ${left}`
       this.pouredG = this.estG
       if (this.clock < this.greenUntil) color = GREEN
       else if (warnEnd && !reached) color = AMBER
@@ -968,11 +975,11 @@ export class Bloom extends BaseScriptComponent {
     t.setLocalScale(vec3.one().uniformScale(1 + 0.12 * pulse))
     this.arrow.color = new vec4(ARROW_C.x, ARROW_C.y, ARROW_C.z, 0.7 + 0.3 * pulse)
     t.setLocalRotation(rot)
-    // label: undo the arrow's rotation so it stays upright, ~4 cm below the arrow
+    // label: undo the arrow's rotation so it stays upright, below the arrow
     const inv = rot.invert()
     const lt = this.arrowLabelSo.getTransform()
     lt.setLocalRotation(inv)
-    lt.setLocalPosition(inv.multiplyVec3(new vec3(0, -4.6, 0)))
+    lt.setLocalPosition(inv.multiplyVec3(new vec3(0, -4.2 * ARROW_SIZE, 0)))
     this.arrowLabel.textFill.color = new vec4(ARROW_C.x, ARROW_C.y, ARROW_C.z, this.arrow.alpha)
   }
 
