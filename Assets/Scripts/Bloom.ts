@@ -33,7 +33,7 @@ function recipe(id: string, title: string, dose: number, t1: number, t2: number,
     end: number): Recipe {
   const steps: Step[] = [
     {kind: "pour", start: 0, end: 10, target: t1, label: `pour to ${t1} g`},
-    {kind: "wait", start: 10, end: 45, target: t1, label: "wait - next pour"},
+    {kind: "wait", start: 10, end: 45, target: t1, label: "wait - let it bloom"},
     {kind: "pour", start: 45, end: 75, target: t2, label: `pour to ${t2} g`},
     {kind: "wait", start: 75, end: 90, target: t2, label: "wait - next pour"},
     {kind: "pour", start: 90, end: 115, target: t3, label: `pour to ${t3} g`},
@@ -57,7 +57,7 @@ const VIEW_HALF_ANGLE = 20  // dripper counts as "in view" within this cone (deg
 const SPIRAL_R = 4          // ~8 cm across
 const SPIRAL_Y = 1.2        // just above the rim
 const RING_R = 8            // ~16 cm across
-const RING_W = 1.2          // thick enough to read from ~100 cm at a shallow angle
+const RING_W = 1.8          // thick enough to read from ~100 cm at a shallow angle (iter 4: +50%)
 // Ring + spiral tilt toward the user (far side up) so they read from eye height
 // instead of collapsing into a thin ellipse. Still centred on the dripper.
 const GUIDE_TILT_DEG = 16
@@ -76,6 +76,12 @@ const CYAN = new vec4(0.55, 0.95, 1.0, 1)
 const SPIRAL_C = new vec4(0.8, 1.0, 1.0, 1)   // near-white cyan: brightest thing in view
 const AMBER = new vec4(1.0, 0.7, 0.15, 1)
 const PAUSED_C = new vec4(0.75, 0.75, 0.8, 1)
+// Edge arrow: head-locked at ARROW_DIST, offset ~7 deg sideways / ~5 deg vertically
+// so it sits inside the (narrow) Specs display, not at the camera FOV edge.
+const ARROW_C = new vec4(1.0, 0.78, 0.2, 1)
+const ARROW_DIST = 50
+const ARROW_EDGE_X = 6
+const ARROW_EDGE_Y = 4
 
 // Text roles: Text.size -> em height ~ size * 0.0625 cm. Target label ~2 cm.
 const GLYPH_CM_PER_SIZE = 3.0 / 48
@@ -132,6 +138,9 @@ export class Bloom extends BaseScriptComponent {
   public recipeId = "light"
   public demoSpeed = false
   public paused = false
+  /** Pace model (not a measurement): water the user should have poured by now, and the recipe total. */
+  public pouredG = 0
+  public totalG = 0
   public brewT = 0           // brew clock (s), frozen while paused
   public wallT = 0           // real seconds since Start, includes pauses
   /** Total brew time for the Done card: brew clock + real time spent paused. */
@@ -179,6 +188,8 @@ export class Bloom extends BaseScriptComponent {
   private doneCard!: SceneObject
   private doneLabel!: Text
   private arrow!: Glow
+  private arrowLabelSo!: SceneObject
+  private arrowLabel!: Text
   private tickAudio!: AudioComponent
   private chimeAudio!: AudioComponent
   private attnAudio!: AudioComponent
@@ -316,10 +327,10 @@ export class Bloom extends BaseScriptComponent {
     this.labelRoot = this.obj(this.anchor, "TargetLabelRoot", LABEL_POS)
     this.labelRoot.createComponent("Component.Canvas")
     // Centred above the ring; ~2.9 cm target line, ~2 cm countdown.
-    const t = this.obj(this.labelRoot, "TargetLabel", new vec3(0, 1.4, 0))
-    this.targetLabel = this.txt(t, "", 46, 34, WHITE, HorizontalAlignment.Center, 700)
-    const c = this.obj(this.labelRoot, "CountdownLabel", new vec3(0, -1.8, 0))
-    this.countdownLabel = this.txt(c, "", 32, 34, new vec4(1, 1, 1, 0.8), HorizontalAlignment.Center, 600)
+    const t = this.obj(this.labelRoot, "TargetLabel", new vec3(0, 2.4, 0))
+    this.targetLabel = this.txt(t, "", 64, 40, WHITE, HorizontalAlignment.Center, 800)
+    const c = this.obj(this.labelRoot, "CountdownLabel", new vec3(0, -1.9, 0))
+    this.countdownLabel = this.txt(c, "", 40, 44, new vec4(1, 1, 1, 0.92), HorizontalAlignment.Center, 700)
     this.labelRoot.enabled = false
   }
 
@@ -333,7 +344,7 @@ export class Bloom extends BaseScriptComponent {
     plate.backgroundColor = new vec4(0.14, 0.14, 0.16, 1)
     const content = this.obj(this.card, "Content", new vec3(0, 0, 0.6))
     this.txt(this.obj(content, "Title", new vec3(0, 8.9, 0)), "Bloom  ·  V60", 30, bw, WHITE)
-    this.txt(this.obj(content, "Hint", new vec3(0, 6.9, 0)), "pick a recipe", 20, bw, DIM_TXT,
+    this.txt(this.obj(content, "Hint", new vec3(0, 6.9, 0)), "pick a recipe  ·  pace guide, not a scale", 16, bw, DIM_TXT,
       HorizontalAlignment.Center, 500)
     this.lightBtn = this.button(content, "LightButton", "Light 15:250", new vec3(0, 3.9, 0), bw, 3.5, 27,
       () => this.selectRecipe("light"))
@@ -359,9 +370,9 @@ export class Bloom extends BaseScriptComponent {
   private buildPause(): void {
     this.pauseRoot = this.obj(this.anchor, "PauseRoot", PAUSE_POS)
     this.pauseRoot.createComponent("Component.Canvas")
-    const pb = this.button(this.pauseRoot, "PauseButton", "", new vec3(0, 0, 0), 7, 3, 24,
+    const pb = this.button(this.pauseRoot, "PauseButton", "", new vec3(0, 0, 0), 8, 3.4, 26,
       () => this.togglePause())
-    pb.opacity = 0.55
+    pb.opacity = 0.8
     this.pauseLabel = pb.getSceneObject().getChild(0).getComponent("Component.Text") as Text
     this.pauseLabel.text = "Pause"
     this.pauseLabel.textFill.color = DIM_TXT
@@ -386,21 +397,26 @@ export class Bloom extends BaseScriptComponent {
   }
 
   private buildArrow(): void {
-    // Head-locked tiny chevron at the view edge, parented to the camera.
+    // Head-locked chevron just inside the Specs display edge, parented to the
+    // camera, with a "dripper" label that stays upright under it.
     const parent = this.cam ?? this.root
-    this.arrow = new Glow(parent, "EdgeArrow", new vec3(0, 0, -50))
-    // triangle pointing +Y in the camera XY plane (built in XZ then rotated)
+    this.arrow = new Glow(parent, "EdgeArrow", new vec3(0, 0, -ARROW_DIST))
+    // triangle pointing +Y in the camera XY plane (built in XZ then rotated); ~4 cm
     const b = this.arrow.b
     b.appendVerticesInterleaved([
-      0, 0, -1.4, 0, 1, 0,
-      -1.0, 0, 0.6, 0, 1, 0,
-      1.0, 0, 0.6, 0, 1, 0,
+      0, 0, -2.8, 0, 1, 0,
+      -2.0, 0, 1.2, 0, 1, 0,
+      2.0, 0, 1.2, 0, 1, 0,
       0, 0, 0.0, 0, 1, 0,
     ])
     b.appendIndices([0, 1, 3, 0, 3, 2])
     this.arrow.commit()
-    this.arrow.color = AMBER
+    this.arrow.color = ARROW_C
     this.arrow.mat.mainPass.depthTest = false
+    this.arrowLabelSo = this.obj(this.arrow.so, "EdgeArrowLabel")
+    this.arrowLabelSo.createComponent("Component.Canvas")
+    this.arrowLabel = this.txt(this.arrowLabelSo, "dripper", 24, 12, ARROW_C, HorizontalAlignment.Center, 700)
+    this.arrowLabel.depthTest = false
     this.arrow.snap(0)
   }
 
@@ -469,6 +485,7 @@ export class Bloom extends BaseScriptComponent {
   public startBrew(): void {
     if (this.phase !== Phase.Recipe) return
     this.brewT = 0
+    this.pouredG = 0
     this.wallT = 0
     this.totalT = 0
     this.paused = false
@@ -579,7 +596,9 @@ export class Bloom extends BaseScriptComponent {
     this.totalT += this.paused ? dt : dt * speed
 
     const end = r.steps[r.steps.length - 1].end
+    this.totalG = r.total
     if (this.brewT >= end) {
+      this.pouredG = r.total
       this.brewT = end
       this.play(this.chimeAudio, "chime")
       this.doneText = `Done - ${fmtTime(this.totalT)}`
@@ -623,7 +642,8 @@ export class Bloom extends BaseScriptComponent {
 
     // Is the dripper in view?
     this.dripperInView = this.isDripperInView()
-    const attentionWindow = prePour || (s.kind === "pour" && this.brewT - s.start < 4)
+    // Arrow stays up while a pour is starting or running and the dripper is out of view.
+    const attentionWindow = prePour || s.kind === "pour"
     if (prePour && !this.dripperInView && !this.attnSteps.has(i + 1)) {
       this.attnSteps.add(i + 1)
       this.play(this.attnAudio, "attention")
@@ -637,7 +657,9 @@ export class Bloom extends BaseScriptComponent {
     if (s.kind === "pour") {
       this.spiral.target = 1
       label = s.label
-      sub = `pour  ·  ${fmtTime(remaining)}`
+      const prevT = i > 0 ? r.steps[i - 1].target : 0
+      sub = `pace +${s.target - prevT} g in ${fmtTime(s.end - s.start)}  ·  ${fmtTime(remaining)} left`
+      this.pouredG = prevT + (s.target - prevT) * Math.min(1, Math.max(0, frac))
       if (warnEnd) color = AMBER
       this.setCarafeLevel(r, s.target, 1)
     } else {
@@ -651,9 +673,9 @@ export class Bloom extends BaseScriptComponent {
       } else {
         label = s.label
         sub = s.kind === "drawdown" ? `done in ${fmtTime(remaining)}` : fmtTime(remaining)
+        this.pouredG = s.target
         this.carafeLine.target = 0
       }
-      if (s.kind === "wait" && !prePour) label = "wait - next pour"
     }
     if (this.paused) {
       color = PAUSED_C
@@ -707,11 +729,23 @@ export class Bloom extends BaseScriptComponent {
     const len = Math.sqrt(dx * dx + dy * dy)
     if (len < 1e-3) { dx = 0; dy = -1 } else { dx /= len; dy /= len }
     const t = this.arrow.so.getTransform()
-    t.setLocalPosition(new vec3(dx * 11, dy * 9, -50))
+    // Inside the display FOV, on the side toward the dripper.
+    t.setLocalPosition(new vec3(dx * ARROW_EDGE_X, dy * ARROW_EDGE_Y, -ARROW_DIST))
     // built in XZ pointing -Z; tip up into XY (+Y), then spin to point along (dx, dy)
     const tilt = quat.fromEulerAngles(Math.PI / 2, 0, 0)
     const spin = quat.fromEulerAngles(0, 0, Math.atan2(dy, dx) - Math.PI / 2)
-    t.setLocalRotation(spin.multiply(tilt))
+    const rot = spin.multiply(tilt)
+    // gentle pulse (~1.2 Hz): brightness + size
+    const pulse = 0.5 + 0.5 * Math.sin(this.clock * 7.5)
+    t.setLocalScale(vec3.one().uniformScale(1 + 0.12 * pulse))
+    this.arrow.color = new vec4(ARROW_C.x, ARROW_C.y, ARROW_C.z, 0.7 + 0.3 * pulse)
+    t.setLocalRotation(rot)
+    // label: undo the arrow's rotation so it stays upright, ~4 cm below the arrow
+    const inv = rot.invert()
+    const lt = this.arrowLabelSo.getTransform()
+    lt.setLocalRotation(inv)
+    lt.setLocalPosition(inv.multiplyVec3(new vec3(0, -4.2, 0)))
+    this.arrowLabel.textFill.color = new vec4(ARROW_C.x, ARROW_C.y, ARROW_C.z, this.arrow.alpha)
   }
 
   private play(a: AudioComponent, what: string): void {

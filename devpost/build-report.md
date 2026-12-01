@@ -55,3 +55,55 @@ Bloom is built and the project is saved. It covers the brief's full flow: place 
 - I only checked the brew screen by screenshot. The spiral height was lowered afterwards and not re-checked visually.
 - Lens Studio logs harmless text-batching warnings.
 - From your eye height the flat spiral and ring are seen at a shallow angle. Whether they're readable over a real coffee bed, and whether the ticks can be heard over a kettle, can only be judged on real glasses.
+
+## Iteration 2 (framing, readability, preview environment)
+
+All four fixes are in, all 5 LEAF tests still pass, and the project is saved. I checked the framing by clicking through Preview 1 with the real mouse at the default camera pose. I captured it before placing, after placing, during a wait and during pour 2.
+
+**1. Framing**
+- **Why it was cramped:** Preview 1 only shows about 33° across (portrait panel, SPECS 27 view). At your suggested 22 cm offset and 85 cm distance, the card would still have sat on the edge.
+- **New layout:** the set is now 100 cm in front of you. The cone rim is 30 cm below eye level, about 5° below the centre of the view. The counter top is 55 cm below eye level.
+- **Card:** narrowed to 15 cm wide and moved to 18 cm left of the dripper. In my captures it sits fully in view on the left, with a small margin.
+- **Pause:** 17 cm right of the dripper and fully visible. It still turns to face you, like the card.
+- **Label and countdown:** moved to sit centred above the ring, facing you.
+- If you make the Preview panel wider, everything gets more room. If you make it narrower, the card will reach the left edge again.
+
+**2. Readability**
+- **Text:** text rendered about half the size I'd assumed, so all text is now 1.8× bigger. In the pour screenshot, "pour to 150 g", the countdown, the card buttons and "Place here" all read clearly.
+- **Ring:** 1.2 cm wide instead of 0.7 cm.
+- **Spiral:** twice as thick, near-white cyan, with a wider halo.
+- **Tilt:** the ring and spiral now tilt 16° toward you so they don't flatten into a thin line from eye height. They're still centred on the dripper.
+- **Buttons:** they now use UIKit's bright "Prism" style. The default dark buttons were nearly invisible on the additive display; the selected recipe now highlights clearly.
+- **Demo-speed switch:** also switched to Prism style, but it's still faint and small on the card.
+
+**3. Preview environment:** Preview 1 is now set to **Evening Room**, an indoor living room. There was no kitchen scene. Its dim light makes the glowing guidance stand out.
+
+**4. LEAF tests:** all 5 pass, in both Preview 1 and the hidden test preview. The test runner is disabled again, so the Lens starts normally on "Place here".
+
+**Things you'll notice while recording:**
+- In Preview 1, each button sometimes needs two clicks: the first only moves the cursor onto it, the second presses it.
+- A small grey dot sometimes shows above the cone. I believe it's the hand-interaction cursor, not part of Bloom, but I didn't confirm it.
+
+## Iteration 3 (off-view edge arrow)
+
+1. **Fixed:** the edge arrow is now twice as big, bright amber and gently pulsing, with an upright "dripper" label under it. It now sits about 7° in from the centre on the side toward the dripper (it was ~12°, which put it outside the display). Only `Bloom.ts` changed.
+2. **When it shows:** for as long as the dripper is out of view while a pour is starting or running (it used to show only for the first 4 s of a pour). It hides once the dripper is back in view, and the attention chime still plays.
+3. **Checked visually:** I turned the hidden test preview 35° right just as pour 2 started, and the arrow and label were clearly visible. That preview uses the Sunlit Room rather than your Evening Room, and I didn't re-check it in your Preview 1 panel.
+4. **LEAF:** the attention test passes (dripper out of view, arrow shown, chime played once, arrow hidden on looking back), and so does placement. LeafRunner is disabled again.
+5. **Saved.** Lens Studio had been restarted outside this session, which made the first recompiles time out; it compiled cleanly once it finished starting up.
+
+## Iteration 4 (hand edits + short CLAD pass)
+
+Hand-edited after reviewer feedback: stand-in gooseneck kettle that tilts and pours a water stream into the cone (StandInV60.ts, starting from a draft an earlier CLAD run produced), coffee rising in the carafe from a pace model (pouredG/totalG in Bloom.ts), 50% wider ring, larger labels, pour sub-line "pace +X g in m:ss", and "pace guide, not a scale" on the recipe card.
+
+Then a CLAD pass via the Lens Studio MCP:
+
+All 5 LEAF tests pass in Preview 1, and the project is saved and back on "Place here" with LeafRunner disabled.
+
+- **Compile:** both of your edited scripts compiled cleanly with no errors, so there was nothing to fix there.
+- **Kettle pour, in `StandInV60.ts`:** in Preview 1 the spout hung about 6 cm above the cone, and the kettle body ran into the "pace" sub-line. I lowered the spout tip to about 3.5 cm above the rim, moved it 2.5 cm right (still inside the cone) and reduced the tilt from 40° to 30°. Now the stream drops into the cone and the kettle no longer covers the label text, though it clears the end of "0:20 left" by only a few pixels.
+- **Kettle at rest:** it sat behind the Pause button, so I moved it 8 cm further right (+27 cm from the dripper).
+- **Coffee and card:** the coffee band is visible at the carafe base during pour 2. The recipe card text, including "pace guide, not a scale", stays inside the card. The set framing is unchanged.
+- **Bloom label:** the first wait now reads "wait - let it bloom" and the second still reads "wait - next pour". I updated the LEAF assertion to match.
+- **LEAF:** `LEAF_SUMMARY bloom-1-place=PASS bloom-2-start=PASS bloom-3-between-pours=PASS bloom-4-attention=PASS bloom-5-pause-done=PASS`. The Logger also shows the usual harmless text-batching warnings.
+- **Visual check:** to hold the preview mid-pour, I added a temporary auto-brew script. It's now deleted from both the scene and `Assets/`.
