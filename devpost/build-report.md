@@ -107,3 +107,19 @@ All 5 LEAF tests pass in Preview 1, and the project is saved and back on "Place 
 - **Bloom label:** the first wait now reads "wait - let it bloom" and the second still reads "wait - next pour". I updated the LEAF assertion to match.
 - **LEAF:** `LEAF_SUMMARY bloom-1-place=PASS bloom-2-start=PASS bloom-3-between-pours=PASS bloom-4-attention=PASS bloom-5-pause-done=PASS`. The Logger also shows the usual harmless text-batching warnings.
 - **Visual check:** to hold the preview mid-pour, I added a temporary auto-brew script. It's now deleted from both the scene and `Assets/`.
+
+## Iteration 5 (v3: pour coach, not a timer)
+- **Grab-to-pour kettle:** the stand-in kettle has an IK Interactable + InteractableManipulation (rotation/scale off). In Preview the mouse grabs it, standing in for the hand on the real kettle. It tilts by itself when the spout is over the dripper; the lower the spout (2-12 cm above the rim), the steeper the tilt and the faster the flow (12 -> 2 g/s). The stream comes from the spout only while pouring. On release it returns to rest.
+- **Flow model:** in coach mode the estimate is the integral of flow while the stream lands in the cone. The ring fills from estimated grams toward the step target, with the sub-line "~120 g (est.) · 0:12 left" ("grab the kettle" before you start). At the target you get a chime, the label "stop" and a 1.5 s green ring. The time-based amber/ticks at the end of each step remain.
+- **Cues** next to the spiral, one at a time, only while pouring: "slower" (> pace +30%), "faster" (< -30%), "centre" + arrow (> 2.5 cm off centre; the spiral turns amber), "stop". Debounced 0.4 s; when corrected a cue dims, then fades after 1.5 s.
+- **Card toggle:** "coach my pour" (default) vs "show me (auto)", which is the old automatic kettle with a time-driven ring.
+- **Readability:** card hint, countdown/sub-line, Pause/Restart, demo-speed and edge-arrow labels are 1.3x and brighter; the stand-in is ~12% brighter. Pause moved to the left of the dripper because the held kettle now occupies the right. The label was nudged 4 cm left so the kettle doesn't cover it.
+- **Preview assists (honest):** a mouse has 2 DOF, so the held kettle is kept on the vertical plane through the dripper (left/right = centring, up/down = flow) and clamped to within reach of the dripper. On device, the hand would supply the third axis. Bloom still has no scale: grams are an estimate from spout height, and how well that tracks a real kettle is feel-unproven.
+- **LEAF 9/9 PASS in Preview 1:** the original 5 (run in "show me", with the mode chosen by a real pinch on CoachToggle) plus coach-fill, coach-slower, coach-centre and coach-target. coach-fill does a real IK drag (grab -> move -> release -> back to rest), but positioning the spout precisely uses a hold hook (`standIn.holdTipAt`), because LEAF's drag can't aim at a world point.
+- **Real mouse check in Preview 1 (screenshots):** dragging the kettle over the cone poured (~20 g, then ~150 g in pour 2), and "centre" + arrow + amber spiral, "slower", and "stop" + chime at 149.5 g all appeared.
+
+## Iteration 5.1 (hand edits after reviewer feedback)
+
+- Stand-in colours: copper gooseneck kettle, cyan-tinted carafe glass, brighter counter (they read as grey on the additive display).
+- Button labels render on top of the Prism glass (`depthTest = false`, z 1.0) - fixes the clipped "Pause" label.
+- Final demo takes recorded in one continuous run in the Lens Studio preview (coach mode at real speed; show-me mode from placing to Done).
