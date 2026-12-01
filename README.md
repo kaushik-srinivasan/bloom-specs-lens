@@ -6,7 +6,7 @@ and your eyes need to stay on the coffee bed. Bloom puts the guidance where you 
 
 - **Place once.** Look at the dripper and pinch "Place here". A ring locks onto the rim.
 - **Pick a recipe.** Light 15:250 or Bold 18:270 on a small card beside the dripper (plus a 3x demo-speed switch).
-- **Pinch Start, then hands off.** Each pour shows a slowly rotating spiral above the rim (where to pour),
+- **Pinch Start, then hands off.** A stand-in kettle tilts over the cone and pours. Each pour shows a slowly rotating spiral above the rim (where to pour),
   a ring that fills clockwise as the step's time runs out, and the target ("pour to 150 g").
   A faint line on the carafe shows roughly where the coffee level should be.
 - **Ears, not eyes, for timing.** Tick-tick and an amber ring in the last 3 s, then a chime: stop pouring.
@@ -14,6 +14,11 @@ and your eyes need to stay on the coffee bed. Bloom puts the guidance where you 
 - **Look away and it calls you back.** If you've turned away just before a pour, a chime plays and a small arrow
   at the edge of your view points back to the dripper.
 - **Done.** Everything clears to a "Done - 3:02" card with "Brew again".
+
+## A pace guide, not a scale
+
+Bloom doesn't measure water. The ring and countdown set the pace for each pour and you check your own scale,
+the way most people brew with a phone timer today. Next step: pair a Bluetooth coffee scale so the ring fills from real weight.
 
 ## Recipes
 
@@ -29,7 +34,7 @@ and your eyes need to stay on the coffee bed. Bloom puts the guidance where you 
 ## Preview stand-in
 
 Lens Studio's preview can't see a real dripper, so the project includes a stand-in set
-(`StandIn_V60 (preview stand-in)`: counter, carafe and a 12 cm V60 cone built from simple shapes).
+(`StandIn_V60 (preview stand-in)`: counter, carafe, a 12 cm V60 cone and a gooseneck kettle built from simple shapes).
 On glasses you would delete it and pinch "Place here" on your real dripper. Bloom doesn't measure water:
 it shows the target and the pace, and you check your scale.
 

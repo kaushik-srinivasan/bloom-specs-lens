@@ -1,4 +1,4 @@
-// Criterion 3: between pours -> spiral hidden, ring dimmed, "wait - next pour"
+// Criterion 3: between pours -> spiral hidden, ring dimmed, "wait - let it bloom"
 // + countdown; 3 s before pour 2 -> ticks, spiral back, "pour to 150 g".
 // Time shortcut: bloom.timeScaleOverride fast-forwards the brew clock.
 import {Scenario} from "Leaf.lspkg/Scenarios/scenario/Scenario"
@@ -21,7 +21,7 @@ export class BloomBetweenPoursScenario extends Scenario {
       expect(b.stepKind).toBe("wait")
       expect(b.spiralAlpha < 0.05).toBe(true)
       expect(b.ringAlpha).toBeCloseTo(0.4, 1)
-      expect(b.targetText).toBe("wait - next pour")
+      expect(b.targetText).toBe("wait - let it bloom")
       expect(/^0:2\d$/.test(b.countdownText)).toBe(true)
 
       b.timeScaleOverride = 8
