@@ -24,7 +24,8 @@ const CERAMIC_C = new vec4(1, 1, 1, 1)
 const BED_C = new vec4(0.54, 0.36, 0.22, 1)
 const STEEL_C = new vec4(1.0, 0.68, 0.42, 1)    // v3.1: copper gooseneck kettle, reads on the additive display
 const KNOB_C = new vec4(0.55, 0.42, 0.34, 1)
-const WATER_C = new vec4(0.55, 0.86, 1, 1)   // v5: light-blue water so the stream reads against the white cone
+const STREAM_C = new vec4(0.8, 0.94, 1, 1)   // v8: brighter light blue-white stream + splash, no baked shading
+const STREAM_THICK = 2.5                     // v8: stream radius multiplier
 const COFFEE_C = new vec4(0.67, 0.4, 0.2, 1)
 
 // ── Kettle (preview stand-in for the real kettle in the user's hand) ──
@@ -67,6 +68,28 @@ function tube(b: MeshBuilder, pts: vec3[], r0: number, r1: number, segs: number,
   for (let i = 0; i < pts.length - 1; i++) {
     for (let k = 0; k < segs; k++) {
       const v0 = base + i * stride + k
+      idx.push(v0, v0 + stride, v0 + 1, v0 + 1, v0 + stride, v0 + stride + 1)
+    }
+  }
+  b.appendVerticesInterleaved(data)
+  b.appendIndices(idx)
+}
+
+/** Surface of revolution around +Y with one flat (unshaded) colour: reads as unlit/bright. */
+function flatLathe(b: MeshBuilder, profile: number[][], segs: number, c: vec4): void {
+  const base = b.getVerticesCount()
+  const data: number[] = []
+  const idx: number[] = []
+  for (const [r, y] of profile) {
+    for (let s = 0; s <= segs; s++) {
+      const th = (s / segs) * Math.PI * 2
+      data.push(r * Math.cos(th), y, r * Math.sin(th), Math.cos(th), 0, Math.sin(th), c.x, c.y, c.z, c.w)
+    }
+  }
+  const stride = segs + 1
+  for (let i = 0; i < profile.length - 1; i++) {
+    for (let s = 0; s < segs; s++) {
+      const v0 = base + i * stride + s
       idx.push(v0, v0 + stride, v0 + 1, v0 + 1, v0 + stride, v0 + stride + 1)
     }
   }
@@ -122,6 +145,7 @@ export class StandInV60 extends BaseScriptComponent {
   private kettle!: SceneObject
   private kettleTiltSo!: SceneObject
   private stream!: SceneObject
+  private splash!: SceneObject
   private coffee!: SceneObject
   private cam: SceneObject | null = null
   private angle = 0                       // current kettle tilt (rad)
@@ -230,10 +254,19 @@ export class StandInV60 extends BaseScriptComponent {
     this.stream = this.part(root, "WaterStream", POUR_TIP)
     {
       const b = newBuilder(LAYOUT_PNC)
-      lathe(b, [[1, -1], [1, 0]], 12, WATER_C)
+      flatLathe(b, [[1, -1], [1, 0]], 16, STREAM_C)
       this.render(this.stream, b)
     }
     this.stream.enabled = false
+
+    // ── Splash: small crown ring where the stream meets the coffee bed (unit radius ~1.6) ──
+    this.splash = this.part(root, "WaterSplash", new vec3(DRIPPER_X, BED_Y, DRIPPER_Z))
+    {
+      const b = newBuilder(LAYOUT_PNC)
+      flatLathe(b, [[0.9, 0.05], [1.25, 0.4], [1.6, 0.05]], 24, STREAM_C)
+      this.render(this.splash, b)
+    }
+    this.splash.enabled = false
 
     this.createEvent("OnStartEvent").bind(() => { this.cam = this.findCamera(null) })
     // LateUpdate: runs after IK has moved the grabbed kettle this frame.
@@ -322,15 +355,22 @@ export class StandInV60 extends BaseScriptComponent {
     // Stream: from the live spout tip down to the coffee bed; thicker when faster.
     this.streamVisible = pouring
     this.stream.enabled = pouring
+    this.splash.enabled = pouring
     if (pouring) {
       const tip = this.spoutTip
       const len = Math.max(0.5, tip.y - BED_Y)
-      const w = (0.4 + 0.04 * flow)   // v5: thicker, clearly visible stream
-        * 1 * (1 + 0.18 * Math.sin(this.clock * 23) + 0.08 * Math.sin(this.clock * 41))
+      const w0 = (0.4 + 0.04 * flow) * STREAM_THICK   // v8: 2.5x thicker than v5
+      const w = w0 * (1 + 0.18 * Math.sin(this.clock * 23) + 0.08 * Math.sin(this.clock * 41))
       const st = this.stream.getTransform()
       st.setWorldPosition(tip)
       st.setWorldRotation(quat.quatIdentity())
       st.setWorldScale(new vec3(w, len, w))
+      // splash ring on the bed under the stream, gently pulsing
+      const sp = this.splash.getTransform()
+      const ss = w0 * (1 + 0.12 * Math.sin(this.clock * 17))
+      sp.setWorldPosition(new vec3(tip.x, BED_Y + 0.05, tip.z))
+      sp.setWorldRotation(quat.quatIdentity())
+      sp.setWorldScale(new vec3(ss, 1 + 0.3 * Math.sin(this.clock * 29), ss))
     }
 
     // Coffee level: follows water poured so far, lagging (drip-through).
