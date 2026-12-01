@@ -1,4 +1,4 @@
-# Bloom - a hands-free pour-over coach for SPECS
+# Bloom - a pour-over coach that keeps your eyes on the pour (SPECS)
 
 Bloom is a Lens for Snap SPECS that coaches a V60 pour-over right on the dripper.
 When you make pour-over, one hand holds a gooseneck kettle and the other steadies the dripper,
@@ -6,7 +6,8 @@ and your eyes need to stay on the coffee bed. Bloom puts the guidance where you 
 
 - **Place once.** Look at the dripper and pinch "Place here". A ring locks onto the rim.
 - **Pick a recipe.** Light 15:250 or Bold 18:270 on a small card beside the dripper (plus a 3x demo-speed switch).
-- **Pinch Start, then hands off.** A stand-in kettle tilts over the cone and pours. Each pour shows a slowly rotating spiral above the rim (where to pour),
+- **Coach mode (default): grab the kettle and pour.** Where the spout is over the cone and how low you hold it drive a flow model; the ring fills from *estimated* grams ("~120 g (est.)") and live cues say **centre**, **slower / faster** and **stop** (chime + green ring) at the target. In the preview the mouse grab stands in for the tracked hand.
+- **Show-me mode: pinch Start and watch.** A stand-in kettle tilts over the cone and pours on its own. Each pour shows a slowly rotating spiral above the rim (where to pour),
   a ring that fills clockwise as the step's time runs out, and the target ("pour to 150 g").
   A faint line on the carafe shows roughly where the coffee level should be.
 - **Ears, not eyes, for timing.** Tick-tick and an amber ring in the last 3 s, then a chime: stop pouring.
@@ -17,7 +18,7 @@ and your eyes need to stay on the coffee bed. Bloom puts the guidance where you 
 
 ## A pace guide, not a scale
 
-Bloom doesn't measure water. The ring and countdown set the pace for each pour and you check your own scale,
+Bloom doesn't weigh water. Coach mode estimates grams from spout height and time and labels them "(est.)"; you check your own scale,
 the way most people brew with a phone timer today. Next step: pair a Bluetooth coffee scale so the ring fills from real weight.
 
 ## Recipes
@@ -45,7 +46,8 @@ it shows the target and the pace, and you check your scale.
    (interview log: [`devpost/plan-lens-transcript.md`](devpost/plan-lens-transcript.md)).
 2. **Built** by a coding agent through Snap's CLAD plugin and the Lens Studio MCP, from the brief, in Lens Studio 5.25.
    Build notes: [`devpost/build-report.md`](devpost/build-report.md).
-3. **Tested** with LEAF scenarios for each done criterion (`Assets/Tests/`).
+3. **Iterated** (v1 timer -> v2 bigger + honest -> v3 coach) from what the preview and blind reviewers showed; v3 coach mode built by a CLAD run.
+4. **Tested** with LEAF: 9 scenarios (5 done criteria + coach fill, slower, centre, stop) - all pass (`Assets/Tests/`).
 
 ## Run it
 
