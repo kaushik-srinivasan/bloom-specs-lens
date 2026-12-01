@@ -7,3 +7,10 @@
 ls-live-instance.json
 ls-live-instance.json.tmp
 # END Lens Studio managed Agents-Docs block
+
+# Spectacles debug signing key (never commit)
+spk_debug_key.pem
+*.pem
+*.key
+*.p12
+.env
