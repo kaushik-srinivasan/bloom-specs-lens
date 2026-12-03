@@ -1,6 +1,6 @@
 # Bloom - a pour-over coach that keeps your eyes on the pour (SPECS)
 
-Bloom is a Lens for Snap SPECS that coaches a V60 pour-over right on the dripper.
+Bloom is a Lens for Snap SPECS that coaches a cone-dripper pour-over right on the dripper.
 When you make pour-over, one hand holds a gooseneck kettle and the other steadies the dripper,
 and your eyes need to stay on the coffee bed. Bloom puts the guidance where you are already looking:
 
@@ -12,9 +12,9 @@ and your eyes need to stay on the coffee bed. Bloom puts the guidance where you 
   A faint line on the carafe shows roughly where the coffee level should be.
 - **Ears, not eyes, for timing.** Tick-tick and an amber ring in the last 3 s, then a chime: stop pouring.
   Between pours the spiral hides, the ring dims and the label counts down to the next pour.
-- **Look away and it calls you back.** If you've turned away just before a pour, a chime plays and a small arrow
-  at the edge of your view points back to the dripper.
-- **Done.** Everything clears to a "Done - 3:02" card with "Brew again".
+- **Look away and it calls you back.** If you've turned away just before a pour, a chime plays and a large amber arrow
+  labelled "dripper" points back to it.
+- **Done.** Everything clears to a "Done - 3:01" card on the dripper with "Brew again".
 
 ## A pace guide, not a scale
 
@@ -35,7 +35,7 @@ the way most people brew with a phone timer today. Next step: pair a Bluetooth c
 ## Preview stand-in
 
 Lens Studio's preview can't see a real dripper, so the project includes a stand-in set
-(`StandIn_V60 (preview stand-in)`: counter, carafe, a 12 cm V60 cone and a gooseneck kettle built from simple shapes).
+(the `StandIn_V60` scene object - an internal name: counter, carafe, a 12 cm cone dripper and a gooseneck kettle built from simple shapes).
 On glasses you would delete it and pinch "Place here" on your real dripper. Bloom doesn't measure water:
 it shows the target and the pace, and you check your scale.
 
@@ -46,8 +46,18 @@ it shows the target and the pace, and you check your scale.
    (interview log: [`devpost/plan-lens-transcript.md`](devpost/plan-lens-transcript.md)).
 2. **Built** by a coding agent through Snap's CLAD plugin and the Lens Studio MCP, from the brief, in Lens Studio 5.25.
    Build notes: [`devpost/build-report.md`](devpost/build-report.md).
-3. **Iterated** (v1 timer -> v2 bigger + honest -> v3 coach) from what the preview and blind reviewers showed; v3 coach mode built by a CLAD run.
-4. **Tested** with LEAF: 9 scenarios (5 done criteria + coach fill, slower, centre, stop) - all pass (`Assets/Tests/`).
+3. **Iterated** from what the preview and blind reviewers showed (8 build passes):
+   - v1 timer (passes 1-3): spiral, fill ring and target label on the dripper; ticks + chime; look-away arrow; framing and bright Prism buttons for the
+     narrow SPECS field of view; Evening Room preview (CLAD builds, 5 LEAF tests).
+   - v2 bigger + honest (pass 4): larger ring and text, stand-in kettle pours into the cone, coffee rises
+     in the carafe, "pace guide, not a scale" labels (hand edits checked by a CLAD pass).
+   - v3 coach (pass 5): grab the kettle (Interaction Kit), flow model from spout height, ring fills from estimated grams,
+     cues centre / slower / faster / stop, "show me" auto mode (CLAD run; 9 LEAF tests).
+   - v3.1 readability (pass 6-7): copper kettle, cyan carafe, unclipped button labels, thicker water stream.
+   - v3.2 polish (pass 8): "pouring..." until the first ~5 g (no jumpy early numbers), Done card on the dripper, 2x look-away
+     arrow with a "dripper" label, stream splash (CLAD run; LEAF 9/9 re-run).
+4. **Tested** with LEAF: 9 scenarios (5 done criteria + coach fill, slower, centre, stop) - all pass in the preview
+   (`Assets/Tests/`; the scene's `LeafIndex` object runs them).
 
 ## Run it
 
@@ -57,7 +67,7 @@ click "Place here", pick a recipe, toggle demo speed if you like, then Start.
 ## Project layout
 
 - `Assets/Scripts/Bloom.ts` - brew state machine, UI, anchoring, audio cues, edge arrow
-- `Assets/Scripts/StandInV60.ts` - preview stand-in set
+- `Assets/Scripts/StandInV60.ts` - preview stand-in set (cone dripper, carafe, kettle; the file name is internal)
 - `Assets/Scripts/BloomLayout.ts` - sizes and positions
 - `Assets/Audio/` - tick, chime and attention tones (generated locally as sine tones)
 - `Assets/Tests/` - LEAF scenarios and runner
