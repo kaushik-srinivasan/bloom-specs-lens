@@ -1,4 +1,4 @@
-// Bloom.ts — glance-free V60 pour-over coach for Specs (eyes stay on the pour).
+// Bloom.ts — glance-free cone-dripper pour-over coach for Specs (eyes stay on the pour).
 //
 // Flow: PLACE ("Place here" marker on the cone) -> RECIPE (card: Light/Bold,
 // "coach my pour" / "show me", demo speed, Start) -> BREW (timed steps: spiral,
@@ -13,7 +13,7 @@
 // Show-me mode: the stand-in kettle pours by itself and the ring follows time.
 //
 // Everything after placement is parented to one BrewAnchor that is dropped on the
-// V60 cone, so walking around keeps it on the cone at real size.
+// stand-in cone, so walking around keeps it on the cone at real size.
 
 import {Interactable} from "InteractionKit.lspkg/Components/Interaction/Interactable/Interactable"
 import {Button} from "UIKit.lspkg/Scripts/Components/Button/Button"
@@ -400,7 +400,7 @@ export class Bloom extends BaseScriptComponent {
     plate.cornerRadius = 1.4
     plate.backgroundColor = new vec4(0.14, 0.14, 0.16, 1)
     const content = this.obj(this.card, "Content", new vec3(0, 0, 0.6))
-    this.txt(this.obj(content, "Title", new vec3(0, 12.0, 0)), "Bloom  ·  V60", 30, bw, WHITE)
+    this.txt(this.obj(content, "Title", new vec3(0, 12.0, 0)), "Bloom  ·  pour-over", 30, bw, WHITE)
     this.txt(this.obj(content, "Hint", new vec3(0, 9.9, 0)), "pick a recipe, then Start", 16 * SMALL, bw, DIM_TXT,
       HorizontalAlignment.Center, 600)
     this.lightBtn = this.button(content, "LightButton", "Light 15:250", new vec3(0, 6.8, 0), bw, 3.5, 27,
@@ -522,7 +522,7 @@ export class Bloom extends BaseScriptComponent {
     it.onHoverEnter.add(() => { this.markerHover = true })
     it.onHoverExit.add(() => { this.markerHover = false })
     this.setPhase(Phase.Place)
-    print("[Bloom] ready - pinch 'Place here' on the V60")
+    print("[Bloom] ready - pinch 'Place here' on the dripper")
   }
 
   private findCamera(parent: SceneObject | null): SceneObject | null {
