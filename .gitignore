@@ -14,3 +14,6 @@ spk_debug_key.pem
 *.key
 *.p12
 .env
+
+# Local editor agent guidance
+AGENTS.md
